@@ -96,5 +96,11 @@ test('ignores cache-only changes and writes changed source', async (t) => {
 	await updateHeadless(output)
 	const updated = await readFile(output, 'utf8')
 	assert.match(updated, /Haxball cache hash: new-cache/)
-	assert.ok(updated.includes(source))
+	const expected = createGeneratedModule(
+		inspectHeadlessSource('new-cache', source),
+		source,
+	)
+	assert.equal(updated, expected)
+	assert.ok(updated.includes('example.org'))
+	assert.ok(updated.includes('setPlayerKickPhysics:function'))
 })
