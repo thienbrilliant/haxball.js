@@ -28,7 +28,7 @@
 	"scripts": {
 		"build": "tsdown",
 		"dev": "tsdown --watch",
-		"prepare": "simple-git-hooks",
+		"prepare": "npm run build && simple-git-hooks",
 		"lint": "biome check .",
 		"lint:fix": "biome check --write .",
 		"update:headless": "node scripts/update-headless.ts",

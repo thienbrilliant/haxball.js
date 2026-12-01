@@ -10,6 +10,14 @@ import { dirname, resolve } from 'node:path'
 const CACHE_HASH_URL = 'https://www.haxball.com/cache_hash.json'
 const OUTPUT_PATH = resolve('src/generated/headless.ts')
 
+const KICK_STRENGTH_PATTERN =
+	/if\(4>u-l\.M-d\.N\.M\)\{f=x\/u;x=p\/u;p=e\.Nc;var B=u=l\.u;/g
+const KICKBACK_PATTERN = /B=d\.N;l=-e\.Oc;u=p=B\.u;/g
+const ROOM_API_PATTERN =
+	/setDiscProperties:function\(h,\s*n\)\{c\(M\.dg\(h,!1,n\)\)\},/g
+const PLAYER_LEAVE_PATTERN =
+	/y\.Fh=function\(h,n,t,G\)\{b\(\);var H=J\.onPlayerLeave;/g
+
 export interface HeadlessSourceMetadata {
 	cacheHash: string
 	sourceHash: string
@@ -17,6 +25,54 @@ export interface HeadlessSourceMetadata {
 
 function countMatches(source: string, pattern: RegExp): number {
 	return [...source.matchAll(pattern)].length
+}
+
+function replaceExactlyOnce(
+	source: string,
+	pattern: RegExp,
+	replacement: string,
+	label: string,
+): string {
+	const matches = [...source.matchAll(pattern)]
+	if (matches.length !== 1) {
+		throw new Error(
+			`Expected exactly one ${label} in Haxball Headless source, found ${matches.length}. The upstream bundle may have changed; review the patch before updating.`,
+		)
+	}
+	return source.replace(pattern, replacement)
+}
+
+/**
+ * Applies the VHF per-player kick-physics extension to the upstream bundle.
+ * Guarded replacements prevent upstream changes from silently removing it.
+ */
+export function patchHeadlessSource(source: string): string {
+	let patched = source
+	patched = replaceExactlyOnce(
+		patched,
+		KICK_STRENGTH_PATTERN,
+		'if(4>u-l.M-d.N.M){f=x/u;x=p/u;var kickPhysicsOverride=playerKickPhysicsOverrides.get(d.na);p=null!=kickPhysicsOverride&&null!=kickPhysicsOverride.kickStrength?kickPhysicsOverride.kickStrength:e.Nc;var B=u=l.u;',
+		'native kick-strength hook',
+	)
+	patched = replaceExactlyOnce(
+		patched,
+		KICKBACK_PATTERN,
+		'B=d.N;l=-(null!=kickPhysicsOverride&&null!=kickPhysicsOverride.kickback?kickPhysicsOverride.kickback:e.Oc);u=p=B.u;',
+		'native kickback hook',
+	)
+	patched = replaceExactlyOnce(
+		patched,
+		ROOM_API_PATTERN,
+		'setPlayerKickPhysics:function(h,n){if(!Number.isSafeInteger(h)||h<0)throw new TypeError("playerId must be a non-negative safe integer");if(null==n){playerKickPhysicsOverrides.delete(h);return}if("object"!=typeof n||Array.isArray(n))throw new TypeError("physics must be an object or null");var t=playerKickPhysicsOverrides.get(h),G=Object.assign({},t||{});for(var H of Object.keys(n)){if("kickStrength"!==H&&"kickback"!==H)throw new TypeError("Unsupported player kick physics property: "+H);var ja=n[H];if(null==ja)delete G[H];else if("number"!=typeof ja||!Number.isFinite(ja))throw new TypeError(H+" must be a finite number or null");else G[H]=ja}0===Object.keys(G).length?playerKickPhysicsOverrides.delete(h):playerKickPhysicsOverrides.set(h,G)},setDiscProperties:function(h,n){c(M.dg(h,!1,n))},',
+		'room API hook',
+	)
+	patched = replaceExactlyOnce(
+		patched,
+		PLAYER_LEAVE_PATTERN,
+		'y.Fh=function(h,n,t,G){b();playerKickPhysicsOverrides.delete(h.na);var H=J.onPlayerLeave;',
+		'player-leave cleanup hook',
+	)
+	return patched
 }
 
 function validateCacheHash(cacheHash: unknown): asserts cacheHash is string {
@@ -44,6 +100,10 @@ export function inspectHeadlessSource(
 		['WebSocket construction', /new WebSocket\(/g, 1],
 		['room link element', /getElementById\("roomlink"\)/g, 1],
 		['reCAPTCHA element', /getElementById\("recaptcha"\)/g, 1],
+		['native kick-strength hook', KICK_STRENGTH_PATTERN, 1],
+		['native kickback hook', KICKBACK_PATTERN, 1],
+		['room API hook', ROOM_API_PATTERN, 1],
+		['player-leave cleanup hook', PLAYER_LEAVE_PATTERN, 1],
 	]
 
 	for (const [name, pattern, expected] of invariants) {
@@ -89,6 +149,10 @@ export function loadHeadless(
 			TextEncoder,
 		} = environment
 		const window = environment.createWindow(resolve)
+		const playerKickPhysicsOverrides = new Map<
+			number,
+			{ kickStrength?: number; kickback?: number }
+		>()
 
 		try {
 `
@@ -101,7 +165,8 @@ export function loadHeadless(
 }
 `
 
-	return `${header}${source.trim()}${footer}`
+	const patchedSource = patchHeadlessSource(source.trim())
+	return `${header}${patchedSource}${footer}`
 }
 
 function comparableContents(module: string): string {

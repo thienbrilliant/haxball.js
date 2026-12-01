@@ -54,6 +54,17 @@ export interface RoomConfigObject {
 }
 
 /**
+ * Per-player overrides for the native ball-kick impulse calculation.
+ * Set a field to null to fall back to the current stadium Player Physics value.
+ */
+export interface PlayerKickPhysicsUpdate {
+	/** How much force this player applies to a ball when kicking. */
+	kickStrength?: number | null
+	/** How much force is applied back to the kicking player. */
+	kickback?: number | null
+}
+
+/**
  * Main interface for controlling the room and listening to its events.
  * @note All API functions that modify the game's state execute asynchronously.
  */
@@ -293,6 +304,24 @@ export interface RoomObject {
 	 * Gets the number of discs in the game including the ball and player discs.
 	 */
 	getDiscCount(): number
+
+/**
+	 * Applies per-player overrides to the native kick impulse calculation.
+	 *
+	 * This local setting is applied synchronously. When called from onGameTick,
+	 * the override is used by kick calculations later in the same tick.
+	 *
+	 * Pass null as physics to clear all overrides for the player. Set an
+	 * individual field to null to fall back to the stadium Player Physics value.
+	 * Only kickStrength and kickback are affected; movement physics are unchanged.
+	 *
+	 * @param playerId - The player's non-negative room ID.
+	 * @param physics - The override values, or null to clear the player's override.
+	 */
+	setPlayerKickPhysics(
+		playerId: number,
+		physics: PlayerKickPhysicsUpdate | null,
+	): void
 
 	/**
 	 * Object filled with collision flags constants that compose the cMask and cGroup disc properties.

@@ -7,6 +7,7 @@ import test from 'node:test'
 import {
 	createGeneratedModule,
 	inspectHeadlessSource,
+	patchHeadlessSource,
 	updateHeadless,
 } from '../scripts/update-headless.ts'
 
@@ -19,6 +20,10 @@ const fixture = `/*
 	new WebSocket("wss://example.com")
 	window.document.getElementById("roomlink")
 	window.document.getElementById("recaptcha")
+	if(4>u-l.M-d.N.M){f=x/u;x=p/u;p=e.Nc;var B=u=l.u;}
+	B=d.N;l=-e.Oc;u=p=B.u;
+	var J={setDiscProperties:function(h,n){c(M.dg(h,!1,n))},startRecording:function(){}};
+	y.Fh=function(h,n,t,G){b();var H=J.onPlayerLeave;};
 })()`
 
 test('validates and fingerprints upstream source', () => {
@@ -28,13 +33,24 @@ test('validates and fingerprints upstream source', () => {
 	assert.equal(metadata.sourceHash, 'abcdef12')
 })
 
-test('embeds upstream source without rewriting it', () => {
+test('embeds upstream source with guarded per-player kick overrides', () => {
 	const metadata = inspectHeadlessSource('cache123', fixture)
 	const generated = createGeneratedModule(metadata, fixture)
 
-	assert.ok(generated.includes(fixture))
 	assert.ok(generated.includes('export function loadHeadless'))
 	assert.ok(generated.includes('// Haxball source hash: abcdef12'))
+	assert.ok(generated.includes('const playerKickPhysicsOverrides = new Map'))
+	assert.ok(generated.includes('kickPhysicsOverride=playerKickPhysicsOverrides.get(d.na)'))
+	assert.ok(generated.includes('setPlayerKickPhysics:function'))
+	assert.ok(generated.includes('playerKickPhysicsOverrides.delete(h.na)'))
+})
+
+test('rejects an upstream bundle whose native kick code no longer matches', () => {
+	const changed = fixture.replace('p=e.Nc;', 'p=e.Nx;')
+	assert.throws(
+		() => patchHeadlessSource(changed),
+		/native kick-strength hook/,
+	)
 })
 
 test('rejects changed upstream integration points', () => {

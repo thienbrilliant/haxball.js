@@ -81,6 +81,31 @@ HaxballJS().then((HBInit) => {
 });
 ```
 
+#### Per-player kick physics overrides
+
+This fork adds `room.setPlayerKickPhysics(playerId, physics)`, which overrides
+the native kick impulse values for one player without changing the stadium-wide
+Player Physics settings.
+
+```js
+// Use a stronger kick for one player.
+room.setPlayerKickPhysics(player.id, { kickStrength: 9.5 });
+
+// Restore only kickStrength to the current stadium value.
+room.setPlayerKickPhysics(player.id, { kickStrength: null });
+
+// Clear every per-player kick override for this player.
+room.setPlayerKickPhysics(player.id, null);
+```
+
+The supported fields are `kickStrength` and `kickback`. Values must be finite
+numbers. Passing `null` for an individual field restores that field to the
+stadium value; passing `null` as the second argument clears the whole override.
+The setter updates local state synchronously, so calling it from `onGameTick`
+affects kick calculations later in that same tick. Player movement physics,
+stadium Player Physics, kick cooldowns, and the native kick impulse formula are
+otherwise unchanged. Overrides are automatically removed when a player leaves.
+
 #### (Optional) Custom WebRTC Library
 
 Haxball.JS uses `@webrtc-node/webrtc` as the default WebRTC library. However, you can use a custom WebRTC implementation by specifying it in the HaxballJS config using the `webrtc` option.
